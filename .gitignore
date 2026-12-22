@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+build/
+dist/
+local.properties
+*.img
+*.jks
+
+# Проприетарные файлы Rockchip и сторонние программы: в репозиторий не входят, см. README
+RKDevTool_Release_*/
+desktop/bundle/

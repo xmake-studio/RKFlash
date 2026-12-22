@@ -1,0 +1,112 @@
+name: Релиз
+
+# Тег вида v1.2.3 собирает программу для Windows, Linux и Android и публикует релиз.
+# Тег с суффиксом (v1.2.3-beta) публикуется как предварительный.
+# Ручной запуск (workflow_dispatch) собирает те же файлы без публикации.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - id: version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then name="${GITHUB_REF_NAME#v}"; else name="1.0.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          IFS=. read -r major minor patch <<< "${name%%-*}"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    env: { VERSION: "${{ needs.version.outputs.name }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v6
+      # adb нужен для кнопки «Перевести в режим прошивки»; распространяется по Apache 2.0, текст лицензии рядом.
+      - name: Вложить adb
+        run: |
+          mkdir -p desktop/bundle/windows/adb
+          cp "$ANDROID_HOME"/platform-tools/{adb.exe,AdbWinApi.dll,AdbWinUsbApi.dll,NOTICE.txt} desktop/bundle/windows/adb/
+      - name: Проверить и собрать
+        run: ./gradlew --no-daemon :core:test :desktop:test :desktop:createDistributable "-PversionName=$VERSION"
+      - name: Запустить собранную программу
+        run: desktop/build/compose/binaries/main/app/RKFlash/RKFlash.exe --cli list
+      - run: mkdir dist && cd desktop/build/compose/binaries/main/app && 7z a -tzip "$GITHUB_WORKSPACE/dist/RKFlash-$VERSION-windows-x64.zip" RKFlash
+      - uses: actions/upload-artifact@v7
+        with: { name: windows, path: dist/*, if-no-files-found: error }
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    env: { VERSION: "${{ needs.version.outputs.name }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v6
+      - run: sudo apt-get update && sudo apt-get install -y libgl1 libfontconfig1 fonts-dejavu-core
+      - name: Проверить и собрать
+        run: |
+          ./gradlew --no-daemon :core:test :desktop:test :desktop:linuxJars "-PversionName=$VERSION"
+          VERSION="${VERSION%%-*}" tools/package-linux.sh "$JAVA_HOME"
+          mv dist/RKFlash-linux-x64.tar.gz "dist/RKFlash-$VERSION-linux-x64.tar.gz"
+      - name: Запустить собранную программу
+        run: mkdir /tmp/rk && tar xzf dist/*.tar.gz -C /tmp/rk && /tmp/rk/rkflash/bin/rkflash --cli list
+      - uses: actions/upload-artifact@v7
+        with: { name: linux, path: dist/*, if-no-files-found: error }
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    env: { VERSION: "${{ needs.version.outputs.name }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v6
+      # Без секретов SIGNING_* APK подписывается временным ключом: обновить его поверх нельзя, только переустановить.
+      - name: Ключ подписи
+        env: { KEYSTORE_BASE64: "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" }
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" ]]; then echo "::warning::Секрета SIGNING_KEYSTORE_BASE64 нет, APK получит временную подпись"; exit 0; fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Собрать
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease "-PversionName=$VERSION" -PversionCode=${{ needs.version.outputs.code }}
+          mkdir dist && cp app/build/outputs/apk/release/app-release.apk "dist/RKFlash-$VERSION.apk"
+      - uses: actions/upload-artifact@v7
+        with: { name: android, path: dist/*, if-no-files-found: error }
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [version, windows, linux, android]
+    runs-on: ubuntu-latest
+    env: { VERSION: "${{ needs.version.outputs.name }}", GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { path: dist, merge-multiple: true }
+      - name: Опубликовать
+        run: |
+          (cd dist && sha256sum RKFlash-* > SHA256SUMS.txt)
+          sed "s/{VERSION}/$VERSION/g" .github/release-notes.md > notes.md
+          pre=(); [[ "$VERSION" == *-* ]] && pre=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" dist/* --title "RKFlash $VERSION" --notes-file notes.md "${pre[@]}"
