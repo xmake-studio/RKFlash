@@ -40,11 +40,18 @@ jobs:
         run: |
           mkdir -p desktop/bundle/windows/adb
           cp "$ANDROID_HOME"/platform-tools/{adb.exe,AdbWinApi.dll,AdbWinUsbApi.dll,NOTICE.txt} desktop/bundle/windows/adb/
+      - name: Драйвер не изменён
+        run: |
+          sha256sum -c <<'SUMS'
+          4fc1ea1a32e235f03805b0955dc06203be15738d0672d9679a9539ccc23e8887 *desktop/bundle/windows/driver/rockusb.inf
+          f9098e5a0067b5d01cb6f5be87f42a196503aee7e2d1fc41d573c80fd5c9f10f *desktop/bundle/windows/driver/rockusb.cat
+          dbe50ec840008e3db5f4acd6063f622438f3bbb049e4db84e1721ea0425fcac1 *desktop/bundle/windows/driver/rockusb.sys
+          SUMS
       - name: Проверить и собрать
         run: ./gradlew --no-daemon :core:test :desktop:test :desktop:createDistributable "-PversionName=$VERSION"
       - name: Запустить собранную программу
         run: desktop/build/compose/binaries/main/app/RKFlash/RKFlash.exe --cli list
-      - run: mkdir dist && cd desktop/build/compose/binaries/main/app && 7z a -tzip "$GITHUB_WORKSPACE/dist/RKFlash-$VERSION-windows-x64.zip" RKFlash
+      - run: mkdir dist && cp LICENSE desktop/build/compose/binaries/main/app/RKFlash/ && cd desktop/build/compose/binaries/main/app && 7z a -tzip "$GITHUB_WORKSPACE/dist/RKFlash-$VERSION-windows-x64.zip" RKFlash
       - uses: actions/upload-artifact@v7
         with: { name: windows, path: dist/*, if-no-files-found: error }
 
@@ -77,11 +84,10 @@ jobs:
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v6
-      # Без секретов SIGNING_* APK подписывается временным ключом: обновить его поверх нельзя, только переустановить.
       - name: Ключ подписи
         env: { KEYSTORE_BASE64: "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" }
         run: |
-          if [[ -z "$KEYSTORE_BASE64" ]]; then echo "::warning::Секрета SIGNING_KEYSTORE_BASE64 нет, APK получит временную подпись"; exit 0; fi
+          if [[ -z "$KEYSTORE_BASE64" ]]; then echo "::error::Нет секрета SIGNING_KEYSTORE_BASE64"; exit 1; fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       - name: Собрать
@@ -91,6 +97,10 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           ./gradlew --no-daemon :app:assembleRelease "-PversionName=$VERSION" -PversionCode=${{ needs.version.outputs.code }}
+          rm -f "$RUNNER_TEMP/release.jks"
+          # Другой ключ не даст обновить уже установленное приложение.
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee certs.txt
+          grep -q "abbeb5b3b2b52c9b83cb86d466058f0363f0d3f4bebe09ad62dbcab51ceff452" certs.txt
           mkdir dist && cp app/build/outputs/apk/release/app-release.apk "dist/RKFlash-$VERSION.apk"
       - uses: actions/upload-artifact@v7
         with: { name: android, path: dist/*, if-no-files-found: error }

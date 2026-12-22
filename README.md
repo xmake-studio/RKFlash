@@ -35,7 +35,7 @@ RKFlash прошивает `update.img` на телеприставки, одн�
 
 Файлы лежат на странице [релизов](../../releases).
 
-**Windows 10/11 x64.** Распакуйте архив и откройте `RKFlash.exe`. Нужен драйвер Rockchip: если вы пользовались RKDevTool, он уже стоит, иначе установите Rockchip DriverAssistant.
+**Windows 10/11 x64.** Распакуйте архив и откройте `RKFlash.exe`. Если драйвера Rockchip в системе нет, подключите устройство и нажмите «Установить драйвер»: он вложен в программу, Windows попросит подтверждение администратора.
 
 **Linux x64.** Распакуйте архив и откройте `bin/rkflash`. Драйвер не нужен. При первом подключении нажмите «Разрешить доступ»: программа добавит правило udev и спросит пароль. На системе без рабочего стола понадобятся пакеты `libgl1 libxrender1 libxtst6 libxi6`.
 
@@ -83,7 +83,7 @@ RKFlash --cli read <сектор> <количество> <файл>
 ./gradlew :app:assembleRelease                      # собрать APK
 ```
 
-Чтобы программа для Windows сама ставила драйвер и находила adb, положите перед сборкой `rockusb.inf`, `.cat`, `.sys` в `desktop/bundle/windows/driver`, а `adb.exe` с его DLL в `desktop/bundle/windows/adb`. Драйвер принадлежит Rockchip, поэтому в репозитории и релизах его нет.
+Программа ищет adb в Android SDK и в `PATH`. Чтобы вложить его в сборку для Windows, положите `adb.exe` с его DLL в `desktop/bundle/windows/adb`; в релизы его добавляет GitHub Actions.
 
 | Папка | Что внутри |
 |---|---|
@@ -95,11 +95,13 @@ RKFlash --cli read <сектор> <количество> <файл>
 
 **Сквозная проверка в Linux** (от root) прошивает модель через настоящий USB-стек и сверяет каждый байт с файлом: `tools/e2e-linux.sh update.img desktop/build/linux/jars --verify`.
 
-**Выпуск версии:** отправьте тег `v1.2.3`, и GitHub Actions соберёт файлы и опубликует релиз. Тег с суффиксом (`v1.2.3-beta`) даёт предварительный выпуск. Чтобы APK обновлялся поверх старого, задайте секреты `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`.
+**Выпуск версии:** отправьте тег `v1.2.3`, и GitHub Actions соберёт файлы и опубликует релиз. Тег с суффиксом (`v1.2.3-beta`) даёт предварительный выпуск. Для подписи APK нужны секреты `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`.
 
 ## Лицензия
 
 [GNU GPL 3.0](LICENSE): программу можно свободно использовать, изменять и распространять. Изменённые версии распространяются на тех же условиях и с исходным кодом.
+
+Драйвер в `desktop/bundle/windows/driver` принадлежит Fuzhou Rockchip Electronics, вложен без изменений, и GPL на него не распространяется.
 
 ---
 

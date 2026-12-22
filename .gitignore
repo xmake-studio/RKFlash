@@ -6,6 +6,6 @@ local.properties
 *.img
 *.jks
 
-# Проприетарные файлы Rockchip и сторонние программы: в репозиторий не входят, см. README
+# Оригинальная программа Rockchip и adb: adb для релизов вкладывает GitHub Actions
 RKDevTool_Release_*/
-desktop/bundle/
+desktop/bundle/windows/adb/

@@ -3,3 +3,5 @@
 *.png binary
 *.ico binary
 *.jar binary
+# Любое изменение, даже перевод строки, ломает подпись Microsoft.
+desktop/bundle/windows/driver/* binary
